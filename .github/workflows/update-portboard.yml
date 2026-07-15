@@ -1,0 +1,77 @@
+name: Prepare PortBoard update
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing PortBoard release tag, for example v0.1.0a2
+        required: true
+        type: string
+
+concurrency:
+  group: update-portboard
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate release tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?$ ]]; then
+            echo "Invalid PortBoard tag: ${TAG}" >&2
+            exit 1
+          fi
+      - name: Download and verify release archives
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          release_url="https://github.com/LeonPure/portboard/releases/download/${TAG}"
+          mkdir -p "${RUNNER_TEMP}/portboard-release"
+          cd "${RUNNER_TEMP}/portboard-release"
+          curl --fail --location --silent --show-error \
+            --output SHA256SUMS "${release_url}/SHA256SUMS"
+          for target in darwin-arm64 darwin-x64 linux-arm64 linux-x64; do
+            archive="portboard-${target}.tar.gz"
+            curl --fail --location --silent --show-error \
+              --output "${archive}" "${release_url}/${archive}"
+            grep "  ${archive}$" SHA256SUMS | shasum -a 256 --check
+          done
+      - name: Render formula
+        id: render
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          python3 scripts/render_formula.py \
+            --tag "${TAG}" \
+            --checksums "${RUNNER_TEMP}/portboard-release/SHA256SUMS" \
+            --output Formula/portboard.rb
+          python3 -m unittest discover -s tests -v
+          if git diff --quiet -- Formula/portboard.rb; then
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+          fi
+      - name: Push owner-reviewed update branch
+        if: steps.render.outputs.changed == 'true'
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="${TAG#v}"
+          branch="automation/portboard-${version}-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --create "${branch}"
+          git add Formula/portboard.rb
+          git commit --message "portboard ${version}"
+          git push origin "${branch}"
+          compare_url="https://github.com/${GITHUB_REPOSITORY}/compare/main...${branch}?expand=1"
+          echo "Open the owner-reviewed update PR: ${compare_url}"
+          echo "### PortBoard ${version}" >> "${GITHUB_STEP_SUMMARY}"
+          echo "[Open the formula update pull request](${compare_url})" >> "${GITHUB_STEP_SUMMARY}"
