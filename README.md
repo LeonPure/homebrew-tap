@@ -20,5 +20,7 @@ PortBoard supports arm64 and x86_64 on macOS 15 or newer and Linux systems
 compatible with Ubuntu 22.04. The formula downloads native executables from
 the matching GitHub Release and verifies their SHA-256 checksums.
 
-Formula updates are prepared on dedicated branches and require owner review
-before they can be merged into the protected `main` branch.
+Formula updates are prepared on dedicated branches. The release workflow opens
+a pull request as `github-actions[bot]`, explicitly dispatches the full
+four-platform CI suite, and waits for owner review before the protected `main`
+branch can be updated.

@@ -13,7 +13,9 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  actions: write
   contents: write
+  pull-requests: write
 
 jobs:
   update:
@@ -58,7 +60,8 @@ jobs:
           else
             echo "changed=true" >> "${GITHUB_OUTPUT}"
           fi
-      - name: Push owner-reviewed update branch
+      - name: Push update branch
+        id: push
         if: steps.render.outputs.changed == 'true'
         env:
           TAG: ${{ inputs.tag }}
@@ -71,7 +74,25 @@ jobs:
           git add Formula/portboard.rb
           git commit --message "portboard ${version}"
           git push origin "${branch}"
-          compare_url="https://github.com/${GITHUB_REPOSITORY}/compare/main...${branch}?expand=1"
-          echo "Open the owner-reviewed update PR: ${compare_url}"
-          echo "### PortBoard ${version}" >> "${GITHUB_STEP_SUMMARY}"
-          echo "[Open the formula update pull request](${compare_url})" >> "${GITHUB_STEP_SUMMARY}"
+          echo "branch=${branch}" >> "${GITHUB_OUTPUT}"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Open owner-reviewed pull request
+        if: steps.render.outputs.changed == 'true'
+        env:
+          BRANCH: ${{ steps.push.outputs.branch }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.push.outputs.version }}
+        run: |
+          pr_url=$(gh pr create \
+            --base main \
+            --head "${BRANCH}" \
+            --title "portboard ${VERSION}" \
+            --body "Update the PortBoard formula to the owner-approved v${VERSION} release. All release archives and checksums were verified before this pull request was created.")
+
+          # Events created by GITHUB_TOKEN do not recursively start workflows.
+          # Dispatch CI explicitly so the protected branch receives every check.
+          gh workflow run ci.yml --ref "${BRANCH}"
+
+          echo "### PortBoard ${VERSION}" >> "${GITHUB_STEP_SUMMARY}"
+          echo "[Review the formula update pull request](${pr_url})" >> "${GITHUB_STEP_SUMMARY}"
