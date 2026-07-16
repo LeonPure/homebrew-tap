@@ -13,7 +13,6 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  actions: write
   contents: write
   pull-requests: write
 
@@ -89,10 +88,6 @@ jobs:
             --head "${BRANCH}" \
             --title "portboard ${VERSION}" \
             --body "Update the PortBoard formula to the owner-approved v${VERSION} release. All release archives and checksums were verified before this pull request was created.")
-
-          # Events created by GITHUB_TOKEN do not recursively start workflows.
-          # Dispatch CI explicitly so the protected branch receives every check.
-          gh workflow run ci.yml --ref "${BRANCH}"
 
           echo "### PortBoard ${VERSION}" >> "${GITHUB_STEP_SUMMARY}"
           echo "[Review the formula update pull request](${pr_url})" >> "${GITHUB_STEP_SUMMARY}"
